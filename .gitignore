@@ -9,6 +9,7 @@ frontend/.next/
 frontend/out/
 backend/bin/
 backend/tmp/
-storage/
+/storage/
+/backend/storage/
 *.log
 .DS_Store
