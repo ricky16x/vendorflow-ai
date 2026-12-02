@@ -14,7 +14,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
-import { checkHealth } from "@/lib/api";
+import { ApiError, checkHealth } from "@/lib/api";
 import { useTheme } from "./ThemeProvider";
 
 const navItems = [
@@ -34,13 +34,33 @@ function getPageTitle(pathname: string): string {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useTheme();
-  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [apiStatus, setApiStatus] = useState<{
+    state: "checking" | "healthy" | "error";
+    label: string;
+    detail?: string;
+  }>({ state: "checking", label: "Checking" });
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     checkHealth()
-      .then(() => setApiOnline(true))
-      .catch(() => setApiOnline(false));
+      .then(() => setApiStatus({ state: "healthy", label: "Healthy" }))
+      .catch((err) => {
+        if (err instanceof ApiError) {
+          const label =
+            err.code === "CONFIG_ERROR"
+              ? "Config Error"
+              : err.code === "NETWORK_OR_CORS_ERROR"
+              ? "Network / CORS"
+              : err.code;
+          setApiStatus({ state: "error", label, detail: err.message });
+        } else {
+          setApiStatus({
+            state: "error",
+            label: "Error",
+            detail: "Unexpected health check failure",
+          });
+        }
+      });
   }, []);
 
   return (
@@ -134,23 +154,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="p-4 border-t border-zinc-100 dark:border-zinc-800 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between rounded-lg bg-zinc-50 dark:bg-zinc-950 px-3 py-2 border border-zinc-200/70 dark:border-zinc-800">
+          <div
+            className="flex items-center justify-between rounded-lg bg-zinc-50 dark:bg-zinc-950 px-3 py-2 border border-zinc-200/70 dark:border-zinc-800"
+            title={apiStatus.detail || "Backend health status"}
+          >
             <span className="text-zinc-600 dark:text-zinc-400 font-medium">Go API</span>
             <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-300">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  apiOnline === true
+                  apiStatus.state === "healthy"
                     ? "bg-emerald-500"
-                    : apiOnline === false
+                    : apiStatus.state === "error"
                     ? "bg-rose-500"
                     : "bg-zinc-400"
                 }`}
               />
-              {apiOnline === true
-                ? "Healthy"
-                : apiOnline === false
-                ? "Offline"
-                : "Checking"}
+              {apiStatus.label}
             </span>
           </div>
           <p className="text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500 px-0.5">

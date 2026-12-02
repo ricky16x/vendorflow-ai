@@ -1,3 +1,4 @@
+import { ApiConfigError, resolveApiBaseUrl } from "./apiConfig";
 import type {
   DashboardMetrics,
   DocumentInput,
@@ -7,9 +8,7 @@ import type {
   VendorSubmissionResponse,
 } from "./types";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
-  "http://localhost:8080/api/v1";
+export { ApiConfigError, resolveApiBaseUrl };
 
 export class ApiError extends Error {
   status: number;
@@ -22,27 +21,81 @@ export class ApiError extends Error {
   }
 }
 
+function getApiBase(): string {
+  try {
+    return resolveApiBaseUrl();
+  } catch (err) {
+    if (err instanceof ApiConfigError) {
+      throw new ApiError(0, err.code, err.message);
+    }
+    throw err;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    cache: "no-store",
-  });
+  const apiBase = getApiBase();
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${apiBase}${normalizedPath}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...init,
+      cache: "no-store",
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "Network request failed";
+    throw new ApiError(
+      0,
+      "NETWORK_OR_CORS_ERROR",
+      `Failed to reach ${apiBase} (${detail}). Verify the backend is running and CORS ALLOWED_ORIGINS includes this origin.`
+    );
+  }
 
   const contentType = res.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
-  const body = isJson ? await res.json() : null;
+
+  let body: Record<string, unknown> | null = null;
+  if (isJson) {
+    try {
+      body = (await res.json()) as Record<string, unknown>;
+    } catch {
+      throw new ApiError(
+        res.status,
+        "INVALID_RESPONSE",
+        `Backend returned malformed JSON (HTTP ${res.status}).`
+      );
+    }
+  }
 
   if (!res.ok) {
-    const code = body?.error?.code || "API_ERROR";
-    const msg = body?.error?.message || `Request failed with status ${res.status}`;
+    const errObj = body?.error as { code?: string; message?: string } | undefined;
+    const code = errObj?.code || `HTTP_${res.status}`;
+    const msg = errObj?.message || `Request failed with HTTP ${res.status}`;
     throw new ApiError(res.status, code, msg);
+  }
+
+  if (!isJson || body === null) {
+    throw new ApiError(
+      res.status,
+      "INVALID_RESPONSE",
+      "Backend returned a non-JSON response."
+    );
   }
 
   return body as T;
 }
 
 export async function checkHealth(): Promise<{ status: string }> {
-  return request<{ status: string }>("/health");
+  const data = await request<{ status?: string }>("/health");
+  if (data.status !== "ok") {
+    throw new ApiError(
+      200,
+      "INVALID_HEALTH_RESPONSE",
+      `Unexpected health status: ${String(data.status)}`
+    );
+  }
+  return { status: "ok" };
 }
 
 export async function uploadDocument(
