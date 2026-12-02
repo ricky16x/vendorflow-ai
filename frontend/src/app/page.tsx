@@ -168,6 +168,48 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {/* AI Usage & Cache Savings */}
+      {!loading && metrics?.ai_usage && (
+        <div className="rounded-xl border border-indigo-100 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Gemini AI Usage &amp; Cache Efficiency
+              </h2>
+              <p className="text-xs text-slate-500">
+                Content-hash caching avoids re-extracting identical PDFs
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-6 text-xs">
+              <div>
+                <span className="text-slate-500 block">Runs Tracked</span>
+                <span className="font-semibold text-slate-900 text-sm">
+                  {metrics.ai_usage.total_extractions}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Cache Hits</span>
+                <span className="font-semibold text-emerald-700 text-sm">
+                  {metrics.ai_usage.cache_hits}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Input Tokens</span>
+                <span className="font-mono font-semibold text-slate-900 text-sm">
+                  {metrics.ai_usage.total_input_tokens.toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Output Tokens</span>
+                <span className="font-mono font-semibold text-slate-900 text-sm">
+                  {metrics.ai_usage.total_output_tokens.toLocaleString()}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Recent Submissions Table */}
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">

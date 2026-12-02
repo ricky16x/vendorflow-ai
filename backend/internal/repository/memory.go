@@ -12,15 +12,17 @@ import (
 
 // MemoryStore is an in-memory Store implementation used strictly for automated unit and API tests.
 type MemoryStore struct {
-	mu      sync.RWMutex
-	vendors map[string]models.Vendor
-	runs    map[string]SubmissionBundle
+	mu       sync.RWMutex
+	vendors  map[string]models.Vendor
+	runs     map[string]SubmissionBundle
+	docCache map[string]models.DocumentExtractionCache
 }
 
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		vendors: make(map[string]models.Vendor),
-		runs:    make(map[string]SubmissionBundle),
+		vendors:  make(map[string]models.Vendor),
+		runs:     make(map[string]SubmissionBundle),
+		docCache: make(map[string]models.DocumentExtractionCache),
 	}
 }
 
@@ -111,6 +113,7 @@ func (m *MemoryStore) GetDashboardMetrics(_ context.Context) (models.DashboardMe
 	defer m.mu.RUnlock()
 
 	var out models.DashboardMetrics
+	var aiUsage models.AIUsageSummary
 	for _, v := range m.vendors {
 		out.Total++
 		switch v.Status {
@@ -122,7 +125,33 @@ func (m *MemoryStore) GetDashboardMetrics(_ context.Context) (models.DashboardMe
 			out.Rejected++
 		}
 	}
+	for _, r := range m.runs {
+		if r.AIExtraction != nil {
+			aiUsage.TotalExtractions++
+			aiUsage.CacheHits += r.AIExtraction.CacheHits
+			aiUsage.TotalInputTokens += r.AIExtraction.InputTokens
+			aiUsage.TotalOutputTokens += r.AIExtraction.OutputTokens
+		}
+	}
+	out.AIUsage = &aiUsage
 	return out, nil
+}
+
+func (m *MemoryStore) GetCachedDocumentExtraction(_ context.Context, docHash, model string) (*models.DocumentExtractionCache, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if entry, ok := m.docCache[docHash+":"+model]; ok {
+		copyEntry := entry
+		return &copyEntry, nil
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemoryStore) SaveDocumentExtraction(_ context.Context, entry models.DocumentExtractionCache) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.docCache[entry.DocumentHash+":"+entry.Model] = entry
+	return nil
 }
 
 func (m *MemoryStore) GetRunDetail(_ context.Context, runID string) (*models.RunDetailResponse, error) {

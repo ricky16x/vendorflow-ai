@@ -37,4 +37,6 @@ type Store interface {
 	ListVendors(ctx context.Context, status, search string, page, pageSize int) (models.VendorListResponse, error)
 	GetDashboardMetrics(ctx context.Context) (models.DashboardMetrics, error)
 	GetRunDetail(ctx context.Context, runID string) (*models.RunDetailResponse, error)
+	GetCachedDocumentExtraction(ctx context.Context, docHash, model string) (*models.DocumentExtractionCache, error)
+	SaveDocumentExtraction(ctx context.Context, entry models.DocumentExtractionCache) error
 }

@@ -53,6 +53,11 @@ export interface AIExtractionResult {
   provider: string;
   model: string;
   documents_processed: number;
+  cache_hits?: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  duration_ms?: number;
+  attempts?: number;
   fields_extracted: ExtractedField[];
   discrepancies: Discrepancy[];
   uncertain_fields?: string[];
@@ -91,11 +96,19 @@ export interface VendorListResponse {
   total: number;
 }
 
+export interface AIUsageSummary {
+  total_extractions: number;
+  cache_hits: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+}
+
 export interface DashboardMetrics {
   total: number;
   approved: number;
   pending: number;
   rejected: number;
+  ai_usage?: AIUsageSummary;
 }
 
 export interface Vendor {

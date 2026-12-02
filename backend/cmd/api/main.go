@@ -61,7 +61,7 @@ func main() {
 		logger.Info("using local disk fallback for PDFs", "dir", cfg.LocalStorageDir)
 	}
 
-	extractor := ai.NewGeminiExtractor(cfg.GeminiAPIKey, cfg.GeminiModel)
+	extractor := ai.NewGeminiExtractor(cfg.GeminiAPIKey, cfg.GeminiModel, store)
 	orchestrator := workflow.NewOrchestrator(store, docStorage, extractor)
 	h := handlers.NewHandler(store, docStorage, orchestrator, cfg.MaxUploadBytes)
 

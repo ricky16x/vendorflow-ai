@@ -121,17 +121,38 @@ type Discrepancy struct {
 	Message        string `json:"message"`
 }
 
-// AIExtractionResult holds structured Gemini extraction output and status.
+// AIExtractionResult holds structured Gemini extraction output, usage metrics, and status.
 type AIExtractionResult struct {
 	Status             AIExtractionStatus `json:"status"`
 	Provider           string             `json:"provider"`
 	Model              string             `json:"model"`
 	DocumentsProcessed int                `json:"documents_processed"`
+	CacheHits          int                `json:"cache_hits"`
+	InputTokens        int                `json:"input_tokens"`
+	OutputTokens       int                `json:"output_tokens"`
+	DurationMs         int64              `json:"duration_ms"`
+	Attempts           int                `json:"attempts"`
+	DocumentHashes     []string           `json:"document_hashes,omitempty"`
 	FieldsExtracted    []ExtractedField   `json:"fields_extracted"`
 	Discrepancies      []Discrepancy      `json:"discrepancies"`
 	UncertainFields    []string           `json:"uncertain_fields,omitempty"`
 	ErrorMessage       string             `json:"error_message,omitempty"`
 	ExtractedAt        time.Time          `json:"extracted_at"`
+}
+
+// DocumentExtractionCache represents a persisted, content-hashed PDF extraction result.
+type DocumentExtractionCache struct {
+	DocumentHash         string             `json:"document_hash"`
+	Model                string             `json:"model"`
+	Status               AIExtractionStatus `json:"status"`
+	FieldsExtracted      []ExtractedField   `json:"extracted_fields"`
+	ExtractionConfidence string             `json:"extraction_confidence"`
+	InputTokens          int                `json:"input_tokens"`
+	OutputTokens         int                `json:"output_tokens"`
+	DurationMs           int64              `json:"duration_ms"`
+	Attempts             int                `json:"attempts"`
+	ErrorMessage         string             `json:"error_message,omitempty"`
+	CreatedAt            time.Time          `json:"created_at"`
 }
 
 // ProcessingRun represents a persisted onboarding run.
@@ -191,12 +212,21 @@ type VendorListResponse struct {
 	Total    int              `json:"total"`
 }
 
+// AIUsageSummary aggregates Gemini token consumption and cache reuse for the dashboard.
+type AIUsageSummary struct {
+	TotalExtractions  int `json:"total_extractions"`
+	CacheHits         int `json:"cache_hits"`
+	TotalInputTokens  int `json:"total_input_tokens"`
+	TotalOutputTokens int `json:"total_output_tokens"`
+}
+
 // DashboardMetrics is returned by GET /api/v1/dashboard/metrics.
 type DashboardMetrics struct {
-	Total    int `json:"total"`
-	Approved int `json:"approved"`
-	Pending  int `json:"pending"`
-	Rejected int `json:"rejected"`
+	Total    int             `json:"total"`
+	Approved int             `json:"approved"`
+	Pending  int             `json:"pending"`
+	Rejected int             `json:"rejected"`
+	AIUsage  *AIUsageSummary `json:"ai_usage,omitempty"`
 }
 
 // RunDetailResponse is returned by GET /api/v1/runs/:id.

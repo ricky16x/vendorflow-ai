@@ -149,10 +149,15 @@ func (p *PostgresStore) SaveSubmissionResult(ctx context.Context, bundle Submiss
 	if bundle.AIExtraction != nil {
 		fieldsJSON, _ := json.Marshal(bundle.AIExtraction.FieldsExtracted)
 		discJSON, _ := json.Marshal(bundle.AIExtraction.Discrepancies)
+		hashesJSON, _ := json.Marshal(bundle.AIExtraction.DocumentHashes)
+		if bundle.AIExtraction.DocumentHashes == nil {
+			hashesJSON = []byte("[]")
+		}
 		_, err = tx.Exec(ctx, `
 			insert into ai_extractions (
-				run_id, status, provider, model, documents_processed, fields_extracted, discrepancies, error_message, created_at
-			) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+				run_id, status, provider, model, documents_processed, fields_extracted, discrepancies,
+				error_message, input_tokens, output_tokens, duration_ms, attempts, cache_hits, document_hashes, created_at
+			) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 		`,
 			bundle.Run.ID,
 			string(bundle.AIExtraction.Status),
@@ -162,6 +167,12 @@ func (p *PostgresStore) SaveSubmissionResult(ctx context.Context, bundle Submiss
 			fieldsJSON,
 			discJSON,
 			bundle.AIExtraction.ErrorMessage,
+			bundle.AIExtraction.InputTokens,
+			bundle.AIExtraction.OutputTokens,
+			bundle.AIExtraction.DurationMs,
+			bundle.AIExtraction.Attempts,
+			bundle.AIExtraction.CacheHits,
+			hashesJSON,
 			bundle.AIExtraction.ExtractedAt,
 		)
 		if err != nil {
@@ -289,6 +300,20 @@ func (p *PostgresStore) GetDashboardMetrics(ctx context.Context) (models.Dashboa
 	if err != nil {
 		return models.DashboardMetrics{}, fmt.Errorf("%w: %v", ErrDatabaseUnavailable, err)
 	}
+
+	var aiUsage models.AIUsageSummary
+	err = p.pool.QueryRow(ctx, `
+		select
+			count(*)::int,
+			coalesce(sum(cache_hits), 0)::int,
+			coalesce(sum(input_tokens), 0)::int,
+			coalesce(sum(output_tokens), 0)::int
+		from ai_extractions
+	`).Scan(&aiUsage.TotalExtractions, &aiUsage.CacheHits, &aiUsage.TotalInputTokens, &aiUsage.TotalOutputTokens)
+	if err == nil {
+		m.AIUsage = &aiUsage
+	}
+
 	return m, nil
 }
 
@@ -396,15 +421,21 @@ func (p *PostgresStore) GetRunDetail(ctx context.Context, runID string) (*models
 	// AI Extraction
 	var aiRes *models.AIExtractionResult
 	var aiStatus, aiErr *string
-	var fieldsJSON, discJSON []byte
+	var fieldsJSON, discJSON, hashesJSON []byte
 	var tmpAI models.AIExtractionResult
 	err = p.pool.QueryRow(ctx, `
-		select status, provider, model, documents_processed, fields_extracted, discrepancies, error_message, created_at
+		select status, provider, model, documents_processed, fields_extracted, discrepancies,
+		       error_message, input_tokens, output_tokens, duration_ms, attempts, cache_hits, document_hashes, created_at
 		from ai_extractions
 		where run_id = $1
 		order by created_at desc
 		limit 1
-	`, run.ID).Scan(&aiStatus, &tmpAI.Provider, &tmpAI.Model, &tmpAI.DocumentsProcessed, &fieldsJSON, &discJSON, &aiErr, &tmpAI.ExtractedAt)
+	`, run.ID).Scan(
+		&aiStatus, &tmpAI.Provider, &tmpAI.Model, &tmpAI.DocumentsProcessed,
+		&fieldsJSON, &discJSON, &aiErr,
+		&tmpAI.InputTokens, &tmpAI.OutputTokens, &tmpAI.DurationMs, &tmpAI.Attempts, &tmpAI.CacheHits, &hashesJSON,
+		&tmpAI.ExtractedAt,
+	)
 	if err == nil && aiStatus != nil {
 		tmpAI.Status = models.AIExtractionStatus(*aiStatus)
 		if aiErr != nil {
@@ -412,6 +443,7 @@ func (p *PostgresStore) GetRunDetail(ctx context.Context, runID string) (*models
 		}
 		_ = json.Unmarshal(fieldsJSON, &tmpAI.FieldsExtracted)
 		_ = json.Unmarshal(discJSON, &tmpAI.Discrepancies)
+		_ = json.Unmarshal(hashesJSON, &tmpAI.DocumentHashes)
 		aiRes = &tmpAI
 	}
 
@@ -445,4 +477,62 @@ func (p *PostgresStore) GetRunDetail(ctx context.Context, runID string) (*models
 		AIExtraction: aiRes,
 		AuditEvents:  events,
 	}, nil
+}
+
+func (p *PostgresStore) GetCachedDocumentExtraction(ctx context.Context, docHash, model string) (*models.DocumentExtractionCache, error) {
+	if p.pool == nil {
+		return nil, ErrDatabaseUnavailable
+	}
+	var entry models.DocumentExtractionCache
+	var status string
+	var fieldsJSON []byte
+	var errMsg *string
+	err := p.pool.QueryRow(ctx, `
+		select document_hash, model, status, extracted_fields, extraction_confidence,
+		       input_tokens, output_tokens, duration_ms, attempts, error_message, created_at
+		from document_extractions
+		where document_hash = $1 and model = $2
+	`, docHash, model).Scan(
+		&entry.DocumentHash, &entry.Model, &status, &fieldsJSON, &entry.ExtractionConfidence,
+		&entry.InputTokens, &entry.OutputTokens, &entry.DurationMs, &entry.Attempts, &errMsg, &entry.CreatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	entry.Status = models.AIExtractionStatus(status)
+	if errMsg != nil {
+		entry.ErrorMessage = *errMsg
+	}
+	_ = json.Unmarshal(fieldsJSON, &entry.FieldsExtracted)
+	return &entry, nil
+}
+
+func (p *PostgresStore) SaveDocumentExtraction(ctx context.Context, entry models.DocumentExtractionCache) error {
+	if p.pool == nil {
+		return ErrDatabaseUnavailable
+	}
+	fieldsJSON, _ := json.Marshal(entry.FieldsExtracted)
+	_, err := p.pool.Exec(ctx, `
+		insert into document_extractions (
+			document_hash, model, status, extracted_fields, extraction_confidence,
+			input_tokens, output_tokens, duration_ms, attempts, error_message, created_at
+		) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		on conflict (document_hash, model) do update set
+			status = excluded.status,
+			extracted_fields = excluded.extracted_fields,
+			extraction_confidence = excluded.extraction_confidence,
+			input_tokens = excluded.input_tokens,
+			output_tokens = excluded.output_tokens,
+			duration_ms = excluded.duration_ms,
+			attempts = excluded.attempts,
+			error_message = excluded.error_message,
+			created_at = excluded.created_at
+	`,
+		entry.DocumentHash, entry.Model, string(entry.Status), fieldsJSON, entry.ExtractionConfidence,
+		entry.InputTokens, entry.OutputTokens, entry.DurationMs, entry.Attempts, entry.ErrorMessage, entry.CreatedAt,
+	)
+	return err
 }
