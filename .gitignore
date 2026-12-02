@@ -1,0 +1,14 @@
+
+!README.md
+docs/*.md
+.env
+.env.*
+!.env.example
+node_modules/
+frontend/.next/
+frontend/out/
+backend/bin/
+backend/tmp/
+storage/
+*.log
+.DS_Store
