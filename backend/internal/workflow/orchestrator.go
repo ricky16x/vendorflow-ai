@@ -100,7 +100,7 @@ func (o *Orchestrator) ProcessSubmission(ctx context.Context, req models.VendorS
 	} else {
 		aiResult = &models.AIExtractionResult{
 			Status:       models.AIStatusUnavailable,
-			Provider:     "google_gemini",
+			Provider:     "groq",
 			ErrorMessage: "AI extractor not configured.",
 			ExtractedAt:  time.Now().UTC(),
 		}
@@ -118,7 +118,7 @@ func (o *Orchestrator) ProcessSubmission(ctx context.Context, req models.VendorS
 				Order:   4,
 				Name:    "ai_extraction",
 				Status:  models.StageWarning,
-				Message: fmt.Sprintf("Gemini extracted %d field(s) across %d document(s) and flagged %d discrepancy(ies).", len(aiResult.FieldsExtracted), aiResult.DocumentsProcessed, len(aiResult.Discrepancies)),
+				Message: fmt.Sprintf("Groq extracted %d field(s) across %d document(s) and flagged %d discrepancy(ies).", len(aiResult.FieldsExtracted), aiResult.DocumentsProcessed, len(aiResult.Discrepancies)),
 				Details: map[string]any{"model": aiResult.Model, "discrepancies": len(aiResult.Discrepancies)},
 			}
 		} else {
@@ -126,7 +126,7 @@ func (o *Orchestrator) ProcessSubmission(ctx context.Context, req models.VendorS
 				Order:   4,
 				Name:    "ai_extraction",
 				Status:  models.StagePass,
-				Message: fmt.Sprintf("Gemini extracted %d field(s) across %d document(s) with no discrepancies.", len(aiResult.FieldsExtracted), aiResult.DocumentsProcessed),
+				Message: fmt.Sprintf("Groq extracted %d field(s) across %d document(s) with no discrepancies.", len(aiResult.FieldsExtracted), aiResult.DocumentsProcessed),
 				Details: map[string]any{"model": aiResult.Model, "documents_processed": aiResult.DocumentsProcessed},
 			}
 		}

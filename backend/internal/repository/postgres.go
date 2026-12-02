@@ -229,6 +229,7 @@ func (p *PostgresStore) ListVendors(ctx context.Context, status, search string, 
 			v.email,
 			v.country,
 			v.status,
+			coalesce(ae.status, ''),
 			coalesce(r.summary, ''),
 			coalesce(v.bank_account_last4, ''),
 			v.created_at
@@ -240,6 +241,13 @@ func (p *PostgresStore) ListVendors(ctx context.Context, status, search string, 
 			order by started_at desc
 			limit 1
 		) r on true
+		left join lateral (
+			select status
+			from ai_extractions
+			where run_id = r.id
+			order by created_at desc
+			limit 1
+		) ae on true
 		where ($1 = '' or v.status = $1)
 		  and ($2 = '' or lower(v.company_name) like '%' || lower($2) || '%' or lower(v.email) like '%' || lower($2) || '%')
 		order by v.created_at desc
@@ -253,7 +261,7 @@ func (p *PostgresStore) ListVendors(ctx context.Context, status, search string, 
 	items := make([]models.VendorListItem, 0)
 	for rows.Next() {
 		var item models.VendorListItem
-		var st string
+		var st, aiSt string
 		var last4 string
 		if err := rows.Scan(
 			&item.ID,
@@ -262,6 +270,7 @@ func (p *PostgresStore) ListVendors(ctx context.Context, status, search string, 
 			&item.Email,
 			&item.Country,
 			&st,
+			&aiSt,
 			&item.Summary,
 			&last4,
 			&item.CreatedAt,
@@ -269,6 +278,9 @@ func (p *PostgresStore) ListVendors(ctx context.Context, status, search string, 
 			return models.VendorListResponse{}, err
 		}
 		item.Status = models.DecisionStatus(st)
+		if aiSt != "" {
+			item.AIStatus = models.AIExtractionStatus(aiSt)
+		}
 		if last4 != "" {
 			item.BankAccountMasked = "****" + last4
 		}

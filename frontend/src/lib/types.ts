@@ -84,6 +84,7 @@ export interface VendorListItem {
   email: string;
   country: string;
   status: DecisionStatus;
+  ai_status?: AIExtractionStatus;
   summary?: string;
   bank_account_masked?: string;
   created_at: string;

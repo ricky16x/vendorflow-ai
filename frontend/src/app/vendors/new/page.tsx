@@ -2,19 +2,52 @@
 
 import React, { useState } from "react";
 import {
-  Upload,
+  UploadCloud,
   FileCheck2,
   Loader2,
   AlertCircle,
   Sparkles,
   Trash2,
+  Building2,
+  Receipt,
+  Landmark,
+  FileText,
 } from "lucide-react";
 import { ApiError, submitVendor, uploadDocument } from "@/lib/api";
 import { DEMO_PRESETS, type DemoPreset } from "@/lib/demoPresets";
 import type { DocumentInput, VendorSubmissionResponse } from "@/lib/types";
 import { WorkflowResultView } from "@/components/WorkflowResultView";
+import { Button } from "@/components/ui/Button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/Card";
+import { Input, Select } from "@/components/ui/Input";
+import { useToast } from "@/components/ui/Toast";
+
+const TAX_HINTS: Record<string, string> = {
+  IN: "India GSTIN format (15 chars, e.g. 27ABCDE1234F1Z5)",
+  US: "US EIN format (9 digits, e.g. 12-3456789)",
+  GB: "UK VAT / UTR format (e.g. GB123456789)",
+  DE: "Germany USt-IdNr (DE + 9 digits, e.g. DE123456789)",
+  SG: "Singapore UEN format",
+  CA: "Canada Business Number (9 digits + program account)",
+  AU: "Australia ABN (11 digits)",
+};
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return "PDF";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export default function NewVendorPage() {
+  const { showToast } = useToast();
+
   const [companyName, setCompanyName] = useState("");
   const [contactPerson, setContactPerson] = useState("");
   const [email, setEmail] = useState("");
@@ -43,15 +76,13 @@ export default function NewVendorPage() {
     setBankAccountNumber(preset.bank_account_number);
     setError(null);
     setResult(null);
+    showToast(`Loaded preset: ${preset.label}`);
   };
 
-  const handleFileUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
+  const processFile = async (
+    file: File,
     docType: "company_registration" | "tax_certificate"
   ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
     setError(null);
     setUploadingType(docType);
     try {
@@ -61,6 +92,7 @@ export default function NewVendorPage() {
       } else {
         setTaxCertDoc(uploaded);
       }
+      showToast(`Uploaded ${uploaded.file_name}`);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(`Upload failed (${err.code}): ${err.message}`);
@@ -69,7 +101,6 @@ export default function NewVendorPage() {
       }
     } finally {
       setUploadingType(null);
-      e.target.value = "";
     }
   };
 
@@ -96,6 +127,7 @@ export default function NewVendorPage() {
         documents,
       });
       setResult(resp);
+      showToast(`Onboarding completed: ${resp.status}`);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(`${err.code}: ${err.message}`);
@@ -110,91 +142,93 @@ export default function NewVendorPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
           New Vendor Onboarding
         </h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Submit fictional vendor details and PDF documents for deterministic validation and Gemini extraction.
+        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+          Submit fictional vendor details and supporting PDFs for deterministic validation and Groq AI extraction.
         </p>
       </div>
 
       {/* Fictional Demo Presets */}
-      <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 space-y-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-800">
-          <Sparkles className="h-3.5 w-3.5" />
-          Fictional Demo Scenario Presets
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {DEMO_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => applyPreset(p)}
-              className="text-left rounded-lg border border-indigo-200 bg-white p-3 hover:border-indigo-400 hover:shadow-sm transition"
-            >
-              <div className="text-xs font-semibold text-slate-900">
-                {p.label}
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1 line-clamp-2">
-                {p.description}
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
+      <Card className="bg-zinc-50/60 dark:bg-zinc-900/60">
+        <CardContent className="py-3.5 px-4 space-y-2.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            Fictional Demo Presets
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {DEMO_PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyPreset(p)}
+                className="text-left rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3 hover:border-zinc-400 dark:hover:border-zinc-600 hover:shadow-2xs transition-all cursor-pointer"
+              >
+                <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                  {p.label}
+                </div>
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 line-clamp-2">
+                  {p.description}
+                </div>
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 flex items-start gap-3 text-sm text-rose-800">
-          <AlertCircle className="h-5 w-5 text-rose-600 flex-shrink-0 mt-0.5" />
+        <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-4 flex items-start gap-3 text-xs text-rose-800">
+          <AlertCircle className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5" />
           <div>{error}</div>
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-6"
-      >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <Field label="Legal Company Name *" htmlFor="company_name">
-            <input
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Section 1: Company Information */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-zinc-500" />
+              <div>
+                <CardTitle>1. Company Information</CardTitle>
+                <CardDescription>
+                  Primary legal entity and procurement point of contact
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input
               id="company_name"
+              label="Legal Company Name *"
               required
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
               placeholder="e.g. Northstar Office Supplies Pvt Ltd"
-              className="input-base"
             />
-          </Field>
-
-          <Field label="Contact Person *" htmlFor="contact_person">
-            <input
+            <Input
               id="contact_person"
+              label="Contact Person *"
               required
               value={contactPerson}
               onChange={(e) => setContactPerson(e.target.value)}
               placeholder="e.g. Asha Mehta"
-              className="input-base"
             />
-          </Field>
-
-          <Field label="Business Email *" htmlFor="email">
-            <input
+            <Input
               id="email"
+              label="Business Email *"
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="e.g. asha@northstar-demo.test"
-              className="input-base"
             />
-          </Field>
-
-          <Field label="Country *" htmlFor="country">
-            <select
+            <Select
               id="country"
+              label="Country *"
               value={country}
               onChange={(e) => setCountry(e.target.value)}
-              className="input-base"
             >
               <option value="IN">India (IN)</option>
               <option value="US">United States (US)</option>
@@ -203,102 +237,141 @@ export default function NewVendorPage() {
               <option value="SG">Singapore (SG)</option>
               <option value="CA">Canada (CA)</option>
               <option value="AU">Australia (AU)</option>
-            </select>
-          </Field>
+            </Select>
+          </CardContent>
+        </Card>
 
-          <Field label="Tax Identification Number *" htmlFor="tax_id">
-            <input
+        {/* Section 2: Tax & Registration */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Receipt className="h-4 w-4 text-zinc-500" />
+              <div>
+                <CardTitle>2. Tax &amp; Registration</CardTitle>
+                <CardDescription>
+                  Validated against configured country tax ID format rules
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input
               id="tax_id"
+              label="Tax Identification Number *"
               required
+              mono
               value={taxId}
               onChange={(e) => setTaxId(e.target.value)}
               placeholder="e.g. 27ABCDE1234F1Z5"
-              className="input-base font-mono"
+              hint={TAX_HINTS[country] || "Alphanumeric tax identifier"}
             />
-          </Field>
-
-          <Field label="Company Registration Number" htmlFor="reg_num">
-            <input
+            <Input
               id="reg_num"
+              label="Company Registration Number"
+              mono
               value={registrationNumber}
               onChange={(e) => setRegistrationNumber(e.target.value)}
               placeholder="Optional (e.g. U74999MH2020PTC123456)"
-              className="input-base font-mono"
+              hint="Optional corporate registration identifier"
             />
-          </Field>
+          </CardContent>
+        </Card>
 
-          <Field label="Bank Account Holder Name *" htmlFor="bank_holder">
-            <input
+        {/* Section 3: Banking Information */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Landmark className="h-4 w-4 text-zinc-500" />
+              <div>
+                <CardTitle>3. Banking Details (Fictional Demo Only)</CardTitle>
+                <CardDescription>
+                  Account holder is compared conservatively against legal company name; account numbers are masked
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input
               id="bank_holder"
+              label="Bank Account Holder Name *"
               required
               value={bankAccountHolder}
               onChange={(e) => setBankAccountHolder(e.target.value)}
               placeholder="e.g. Northstar Office Supplies Pvt Ltd"
-              className="input-base"
             />
-          </Field>
-
-          <Field
-            label="Bank Account Number (Fictional / Demo Only)"
-            htmlFor="bank_number"
-          >
-            <input
+            <Input
               id="bank_number"
+              label="Bank Account Number (Demo / Masked)"
+              mono
               value={bankAccountNumber}
               onChange={(e) => setBankAccountNumber(e.target.value)}
-              placeholder="e.g. DEMO-ACCT-0001 (masked on save)"
-              className="input-base font-mono"
+              placeholder="e.g. DEMO-ACCT-0001"
+              hint="Only the last 4 characters are persisted"
             />
-          </Field>
-        </div>
+          </CardContent>
+        </Card>
 
-        {/* Supporting PDF Uploads */}
-        <div className="border-t border-slate-200 pt-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Supporting Documents (PDF, max 10 MB)
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <DocumentUploadBox
-              title="Company Registration Document"
+        {/* Section 4: Supporting Documents */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-zinc-500" />
+              <div>
+                <CardTitle>4. Supporting PDF Documents</CardTitle>
+                <CardDescription>
+                  Drag and drop or select PDF files (max 10 MB each). Stored in private Supabase Storage.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <DocumentDropzone
+              title="Company Registration Document *"
+              subtitle="Certificate of incorporation or business registration"
               doc={companyRegDoc}
               uploading={uploadingType === "company_registration"}
-              onUpload={(e) => handleFileUpload(e, "company_registration")}
+              onFileSelect={(f) => processFile(f, "company_registration")}
               onRemove={() => setCompanyRegDoc(null)}
             />
-            <DocumentUploadBox
-              title="Tax Registration Certificate"
+            <DocumentDropzone
+              title="Tax Registration Certificate *"
+              subtitle="Official tax / GST / EIN registration PDF"
               doc={taxCertDoc}
               uploading={uploadingType === "tax_certificate"}
-              onUpload={(e) => handleFileUpload(e, "tax_certificate")}
+              onFileSelect={(f) => processFile(f, "tax_certificate")}
               onRemove={() => setTaxCertDoc(null)}
             />
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
-        <div className="flex items-center justify-end gap-3 pt-2">
-          <button
+        <div className="flex items-center justify-end gap-3">
+          <Button
             type="submit"
             disabled={submitting || uploadingType !== null}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
           >
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Running Backend Workflow & Gemini Extraction...
+                Executing Backend Workflow...
               </>
             ) : (
               "Submit Vendor for Onboarding"
             )}
-          </button>
+          </Button>
         </div>
       </form>
 
-      {/* Live Workflow Result */}
+      {/* Live Workflow Execution Result */}
       {result && (
-        <div className="pt-2">
-          <h2 className="text-lg font-bold text-slate-900 mb-4">
-            Live Workflow Execution Result
-          </h2>
+        <div className="pt-4 border-t border-zinc-200">
+          <div className="mb-4">
+            <h2 className="text-base font-semibold text-zinc-900">
+              Live Workflow Execution Result
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Real-time stage outcomes and decision returned by the Go API
+            </p>
+          </div>
           <WorkflowResultView
             runId={result.run_id}
             status={result.status}
@@ -311,98 +384,99 @@ export default function NewVendorPage() {
           />
         </div>
       )}
-
-      <style jsx>{`
-        .input-base {
-          width: 100%;
-          border-radius: 0.5rem;
-          border: 1px solid #cbd5e1;
-          background-color: #ffffff;
-          padding: 0.5rem 0.75rem;
-          font-size: 0.875rem;
-          color: #0f172a;
-        }
-        .input-base:focus {
-          outline: 2px solid #4f46e5;
-          outline-offset: -1px;
-        }
-      `}</style>
     </div>
   );
 }
 
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label
-        htmlFor={htmlFor}
-        className="block text-xs font-semibold text-slate-700"
-      >
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
-function DocumentUploadBox({
+function DocumentDropzone({
   title,
+  subtitle,
   doc,
   uploading,
-  onUpload,
+  onFileSelect,
   onRemove,
 }: {
   title: string;
+  subtitle: string;
   doc: DocumentInput | null;
   uploading: boolean;
-  onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onFileSelect: (file: File) => void;
   onRemove: () => void;
 }) {
+  const [dragging, setDragging] = useState(false);
+
+  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) onFileSelect(file);
+  };
+
   return (
-    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-4">
-      <div className="text-xs font-semibold text-slate-800 mb-2">{title}</div>
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">{title}</div>
       {doc ? (
-        <div className="flex items-center justify-between gap-2 rounded-md bg-white p-2.5 border border-emerald-200">
-          <div className="flex items-center gap-2 min-w-0">
-            <FileCheck2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
-            <span className="text-xs font-medium text-slate-900 truncate">
-              {doc.file_name}
-            </span>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/40 dark:bg-emerald-950/30 p-3.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-8 w-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center flex-shrink-0">
+              <FileCheck2 className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                {doc.file_name}
+              </div>
+              <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {doc.mime_type} &middot; {formatBytes(doc.size_bytes)} &middot; Uploaded
+              </div>
+            </div>
           </div>
           <button
             type="button"
             onClick={onRemove}
-            className="text-slate-400 hover:text-rose-600 p-1"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-white dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             aria-label={`Remove ${title}`}
           >
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
       ) : (
-        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md bg-white px-3 py-2.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50">
+        <label
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={handleDrop}
+          className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed p-5 text-center cursor-pointer transition-colors ${
+            dragging
+              ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30"
+              : "border-zinc-300 dark:border-zinc-700 bg-zinc-50/60 dark:bg-zinc-950/60 hover:bg-zinc-50 dark:hover:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600"
+          }`}
+        >
           {uploading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-              Uploading PDF...
+              <Loader2 className="h-5 w-5 animate-spin text-indigo-600 dark:text-indigo-400" />
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Uploading PDF to private storage...
+              </span>
             </>
           ) : (
             <>
-              <Upload className="h-4 w-4 text-slate-500" />
-              Choose PDF file
+              <UploadCloud className="h-5 w-5 text-zinc-400 dark:text-zinc-500" />
+              <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Drop PDF here or <span className="text-indigo-600 dark:text-indigo-400">browse</span>
+              </span>
+              <span className="text-[11px] text-zinc-400 dark:text-zinc-500">{subtitle}</span>
             </>
           )}
           <input
             type="file"
             accept="application/pdf,.pdf"
-            onChange={onUpload}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onFileSelect(f);
+              e.target.value = "";
+            }}
             disabled={uploading}
             className="hidden"
           />

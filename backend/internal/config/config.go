@@ -18,8 +18,8 @@ type Config struct {
 	SupabaseServiceRoleKey string
 	SupabaseStorageBucket  string
 	LocalStorageDir        string
-	GeminiAPIKey           string
-	GeminiModel            string
+	GroqAPIKey             string
+	GroqModel              string
 	MaxUploadBytes         int64
 }
 
@@ -57,8 +57,8 @@ func Load() *Config {
 		SupabaseServiceRoleKey: strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")),
 		SupabaseStorageBucket:  getEnv("SUPABASE_STORAGE_BUCKET", "vendor-documents"),
 		LocalStorageDir:        getEnv("LOCAL_STORAGE_DIR", "./storage"),
-		GeminiAPIKey:           strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
-		GeminiModel:            getEnv("GEMINI_MODEL", "gemini-2.5-flash"),
+		GroqAPIKey:             strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
+		GroqModel:              strings.TrimSpace(os.Getenv("GROQ_MODEL")),
 		MaxUploadBytes:         int64(maxUploadMB) * 1024 * 1024,
 	}
 }

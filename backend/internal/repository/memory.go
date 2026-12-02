@@ -74,6 +74,10 @@ func (m *MemoryStore) ListVendors(_ context.Context, status, search string, page
 		if searchFilter != "" && !strings.Contains(strings.ToLower(v.CompanyName), searchFilter) && !strings.Contains(strings.ToLower(v.Email), searchFilter) {
 			continue
 		}
+		var aiSt models.AIExtractionStatus
+		if b.AIExtraction != nil {
+			aiSt = b.AIExtraction.Status
+		}
 		all = append(all, models.VendorListItem{
 			ID:                v.ID,
 			LatestRunID:       b.Run.ID,
@@ -81,6 +85,7 @@ func (m *MemoryStore) ListVendors(_ context.Context, status, search string, page
 			Email:             v.Email,
 			Country:           v.Country,
 			Status:            v.Status,
+			AIStatus:          aiSt,
 			Summary:           b.Run.Summary,
 			BankAccountMasked: v.BankAccountMasked,
 			CreatedAt:         v.CreatedAt,

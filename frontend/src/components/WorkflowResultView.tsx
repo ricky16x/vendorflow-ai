@@ -1,3 +1,5 @@
+"use client";
+
 import React from "react";
 import Link from "next/link";
 import {
@@ -5,12 +7,16 @@ import {
   AlertTriangle,
   XCircle,
   SkipForward,
-  Sparkles,
+  Cpu,
   ArrowRight,
   MessageSquare,
+  Copy,
 } from "lucide-react";
 import type { AIExtractionResult, DecisionStatus, StageResult } from "@/lib/types";
 import { AIStatusBadge, DecisionBadge, StageBadge } from "./StatusBadge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/Card";
+import { Button } from "./ui/Button";
+import { useToast } from "./ui/Toast";
 
 interface WorkflowResultViewProps {
   runId: string;
@@ -25,26 +31,26 @@ interface WorkflowResultViewProps {
 }
 
 const STAGE_LABELS: Record<string, string> = {
-  submission_received: "1. Submission Received",
-  required_fields: "2. Input Validation",
-  documents: "3. Document Verification",
-  ai_extraction: "4. AI Document Extraction",
-  tax_id_format: "5. Tax ID Format Check",
-  name_match: "6. Company vs. Bank Holder Check",
-  duplicate_check: "7. Duplicate Vendor Check",
-  decision_generation: "8. Decision Generation & Persistence",
+  submission_received: "Submission Received",
+  required_fields: "Required Fields Validation",
+  documents: "Supporting Document Check",
+  ai_extraction: "Groq AI Document Extraction",
+  tax_id_format: "Country Tax ID Validation",
+  name_match: "Company vs. Bank Account Holder",
+  duplicate_check: "Duplicate Vendor Detection",
+  decision_generation: "Deterministic Decision & Persistence",
 };
 
 function StageIcon({ status }: { status: StageResult["status"] }) {
   switch (status) {
     case "PASS":
-      return <CheckCircle2 className="h-5 w-5 text-emerald-600 flex-shrink-0" />;
+      return <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />;
     case "WARNING":
-      return <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0" />;
+      return <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0" />;
     case "FAIL":
-      return <XCircle className="h-5 w-5 text-rose-600 flex-shrink-0" />;
+      return <XCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />;
     default:
-      return <SkipForward className="h-5 w-5 text-slate-400 flex-shrink-0" />;
+      return <SkipForward className="h-4 w-4 text-zinc-400 flex-shrink-0" />;
   }
 }
 
@@ -59,164 +65,219 @@ export function WorkflowResultView({
   aiExtraction,
   showDetailLink = true,
 }: WorkflowResultViewProps) {
-  const bannerStyle =
+  const { showToast } = useToast();
+
+  const accentBorder =
     status === "APPROVED"
-      ? "border-emerald-200 bg-emerald-50/70"
+      ? "border-l-4 border-l-emerald-500"
       : status === "PENDING"
-      ? "border-amber-200 bg-amber-50/70"
-      : "border-rose-200 bg-rose-50/70";
+      ? "border-l-4 border-l-amber-500"
+      : "border-l-4 border-l-rose-500";
+
+  const copyFollowUp = () => {
+    if (!followUpMessage) return;
+    navigator.clipboard.writeText(followUpMessage);
+    showToast("Follow-up message copied to clipboard");
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Decision Banner */}
-      <div className={`rounded-xl border p-5 ${bannerStyle}`}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Onboarding Decision
-              </span>
-              <DecisionBadge status={status} />
-            </div>
-            <p className="text-base font-medium text-slate-900">{summary}</p>
-            <p className="text-sm text-slate-700">
-              <span className="font-semibold">Next action:</span> {nextAction}
-            </p>
-            {reasonCodes && reasonCodes.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {reasonCodes.map((code) => (
-                  <span
-                    key={code}
-                    className="rounded bg-white/80 px-2 py-0.5 font-mono text-[11px] text-slate-700 ring-1 ring-slate-300/70"
-                  >
-                    {code}
-                  </span>
-                ))}
+    <div className="space-y-5">
+      {/* Decision Summary Card */}
+      <Card className={accentBorder}>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Final Decision
+                </span>
+                <DecisionBadge status={status} />
               </div>
+              <p className="text-[15px] font-semibold text-zinc-900 dark:text-zinc-100 leading-snug">
+                {summary}
+              </p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                <span className="font-semibold text-zinc-800 dark:text-zinc-200">Next action:</span>{" "}
+                {nextAction}
+              </p>
+              {reasonCodes && reasonCodes.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {reasonCodes.map((code) => (
+                    <span
+                      key={code}
+                      className="rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700"
+                    >
+                      {code}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            {showDetailLink && (
+              <Link href={`/runs/${runId}`}>
+                <Button variant="secondary" size="sm">
+                  Full Audit View
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </Link>
             )}
           </div>
-          {showDetailLink && (
-            <Link
-              href={`/runs/${runId}`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-sm ring-1 ring-slate-300 hover:bg-slate-50"
-            >
-              View Full Run Audit
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
       {/* Generated Follow-Up Message */}
       {followUpMessage && (
-        <div className="rounded-xl border border-amber-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 mb-2">
-            <MessageSquare className="h-4 w-4 text-amber-600" />
-            Generated Vendor Follow-Up Message
-          </div>
-          <p className="text-sm text-slate-700 bg-slate-50 rounded-lg p-3.5 border border-slate-200">
-            {followUpMessage}
-          </p>
-        </div>
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-amber-600" />
+              <CardTitle>Vendor Follow-Up Message</CardTitle>
+            </div>
+            <Button variant="ghost" size="sm" onClick={copyFollowUp}>
+              <Copy className="h-3.5 w-3.5" />
+              Copy
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-950 rounded-lg p-3.5 border border-zinc-200/80 dark:border-zinc-800 leading-relaxed">
+              {followUpMessage}
+            </p>
+          </CardContent>
+        </Card>
       )}
 
-      {/* Ordered Workflow Stages */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+      {/* Ordered Workflow Stages Timeline */}
+      <Card className="overflow-hidden">
+        <CardHeader>
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
-              Backend Processing Stages
-            </h3>
-            <p className="text-xs text-slate-500">
-              Actual stage results executed and persisted by the Go API
-            </p>
+            <CardTitle>Workflow Execution Timeline</CardTitle>
+            <CardDescription>
+              Ordered backend stages executed and persisted to PostgreSQL
+            </CardDescription>
           </div>
-          <span className="text-xs font-mono text-slate-400">
+          <span className="text-[11px] font-mono text-zinc-400">
             Run {runId.slice(0, 8)}
           </span>
-        </div>
-        <div className="divide-y divide-slate-100">
+        </CardHeader>
+        <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {stages.map((st) => (
             <div
               key={st.order}
-              className="px-5 py-3.5 flex items-start gap-3.5 hover:bg-slate-50/60"
+              className="px-5 py-3.5 flex items-start gap-3.5 hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40 transition-colors"
             >
-              <div className="mt-0.5">
+              <div className="mt-0.5 flex items-center justify-center h-6 w-6 rounded-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800">
                 <StageIcon status={st.status} />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-slate-900">
-                    {STAGE_LABELS[st.name] || `${st.order}. ${st.name}`}
+                  <span className="text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                    <span className="text-zinc-400 dark:text-zinc-500 font-mono mr-1.5 tabular-nums">
+                      0{st.order}
+                    </span>
+                    {STAGE_LABELS[st.name] || st.name}
                   </span>
                   <StageBadge status={st.status} />
                 </div>
-                <p className="text-sm text-slate-600 mt-0.5">{st.message}</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
+                  {st.message}
+                </p>
               </div>
             </div>
           ))}
         </div>
-      </div>
+      </Card>
 
       {/* AI Document Extraction Panel */}
       {aiExtraction && (
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <Card className="overflow-hidden">
+          <CardHeader>
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-indigo-600" />
-              <h3 className="text-sm font-semibold text-slate-900">
-                AI Document Extraction (Advisory Only)
-              </h3>
+              <Cpu className="h-4 w-4 text-indigo-600" />
+              <div>
+                <CardTitle>AI Document Extraction (Advisory)</CardTitle>
+                <CardDescription>
+                  Structured fields extracted via Groq; deterministic rules govern the final decision
+                </CardDescription>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {aiExtraction.model && (
-                <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded border border-zinc-200/70 dark:border-zinc-700">
                   {aiExtraction.model}
                 </span>
               )}
+              {typeof aiExtraction.cache_hits === "number" &&
+                aiExtraction.cache_hits > 0 && (
+                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-200/70 dark:border-emerald-800">
+                    {aiExtraction.cache_hits} cache hit
+                  </span>
+                )}
               <AIStatusBadge status={aiExtraction.status} />
             </div>
-          </div>
+          </CardHeader>
 
-          <div className="p-5 space-y-4">
+          <CardContent className="space-y-4">
             {aiExtraction.status !== "COMPLETED" && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+              <div className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
                 <span className="font-semibold">Notice:</span>{" "}
                 {aiExtraction.error_message ||
                   `AI extraction status is ${aiExtraction.status}. Deterministic validation continued without AI approval.`}
               </div>
             )}
 
+            {(aiExtraction.input_tokens || aiExtraction.output_tokens || aiExtraction.duration_ms) ? (
+              <div className="flex flex-wrap gap-4 text-[11px] text-zinc-500 dark:text-zinc-400 border-b border-zinc-100 dark:border-zinc-800 pb-3">
+                <span>
+                  Input tokens:{" "}
+                  <strong className="font-mono text-zinc-800 dark:text-zinc-200">
+                    {aiExtraction.input_tokens ?? 0}
+                  </strong>
+                </span>
+                <span>
+                  Output tokens:{" "}
+                  <strong className="font-mono text-zinc-800 dark:text-zinc-200">
+                    {aiExtraction.output_tokens ?? 0}
+                  </strong>
+                </span>
+                <span>
+                  Duration:{" "}
+                  <strong className="font-mono text-zinc-800 dark:text-zinc-200">
+                    {aiExtraction.duration_ms ?? 0} ms
+                  </strong>
+                </span>
+              </div>
+            ) : null}
+
             {aiExtraction.fields_extracted &&
               aiExtraction.fields_extracted.length > 0 && (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
-                        <th className="pb-2 pr-4">Field</th>
-                        <th className="pb-2 pr-4">Extracted Value</th>
-                        <th className="pb-2 pr-4">Source Document</th>
-                        <th className="pb-2">Confidence</th>
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                        <th className="pb-2.5 pr-4">Field</th>
+                        <th className="pb-2.5 pr-4">Extracted Value</th>
+                        <th className="pb-2.5 pr-4">Source</th>
+                        <th className="pb-2.5">Confidence</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                       {aiExtraction.fields_extracted.map((f, idx) => (
                         <tr key={`${f.field}-${idx}`}>
-                          <td className="py-2 pr-4 font-mono text-xs text-slate-700">
+                          <td className="py-2.5 pr-4 font-mono text-zinc-600 dark:text-zinc-400">
                             {f.field}
                           </td>
-                          <td className="py-2 pr-4 font-medium text-slate-900">
+                          <td className="py-2.5 pr-4 font-medium text-zinc-900 dark:text-zinc-100">
                             {f.value}
                           </td>
-                          <td className="py-2 pr-4 text-xs text-slate-600">
+                          <td className="py-2.5 pr-4 text-zinc-500 dark:text-zinc-400">
                             {f.source_document}
                           </td>
-                          <td className="py-2 text-xs">
+                          <td className="py-2.5">
                             <span
-                              className={`rounded px-1.5 py-0.5 font-medium ${
+                              className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${
                                 f.confidence === "LOW"
-                                  ? "bg-amber-50 text-amber-700"
-                                  : "bg-emerald-50 text-emerald-700"
+                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                               }`}
                             >
                               {f.confidence}
@@ -231,17 +292,17 @@ export function WorkflowResultView({
 
             {aiExtraction.discrepancies &&
               aiExtraction.discrepancies.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-700">
+                <div className="space-y-2 pt-1">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                     Discrepancies Flagged for Review
                   </h4>
                   {aiExtraction.discrepancies.map((d, idx) => (
                     <div
                       key={idx}
-                      className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-900"
+                      className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200"
                     >
                       <div className="font-medium">{d.message}</div>
-                      <div className="text-xs text-amber-800 mt-1">
+                      <div className="text-[11px] text-amber-800 dark:text-amber-300 mt-1">
                         Submitted: <span className="font-mono">{d.submitted_value}</span>{" "}
                         | Extracted: <span className="font-mono">{d.extracted_value}</span>
                       </div>
@@ -249,8 +310,8 @@ export function WorkflowResultView({
                   ))}
                 </div>
               )}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

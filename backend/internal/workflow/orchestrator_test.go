@@ -18,8 +18,8 @@ func TestRequiredEdgeCasesEndToEnd(t *testing.T) {
 	_ = docStore.Save(ctx, "vendor-docs/company.pdf", []byte("%PDF-1.4 company"), "application/pdf")
 	_ = docStore.Save(ctx, "vendor-docs/tax.pdf", []byte("%PDF-1.4 tax"), "application/pdf")
 
-	// Use GeminiExtractor with empty key to verify deterministic checks still run cleanly when AI is unavailable
-	extractor := ai.NewGeminiExtractor("", "gemini-2.5-flash")
+	// Use GroqExtractor with empty key to verify deterministic checks still run cleanly when AI is unavailable
+	extractor := ai.NewGroqExtractor("", "test-model")
 
 	t.Run("Scenario 1: Happy path -> APPROVED", func(t *testing.T) {
 		store := repository.NewMemoryStore()

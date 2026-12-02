@@ -18,7 +18,7 @@ import (
 func setupTestRouter(store repository.Store, tmpDir string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	docStore := storage.NewLocalStorage(tmpDir)
-	extractor := ai.NewGeminiExtractor("", "gemini-2.5-flash")
+	extractor := ai.NewGroqExtractor("", "test-model")
 	orch := workflow.NewOrchestrator(store, docStore, extractor)
 	h := NewHandler(store, docStore, orch, 10*1024*1024)
 

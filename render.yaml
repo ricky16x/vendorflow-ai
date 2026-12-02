@@ -20,7 +20,7 @@ services:
         value: vendor-documents
       - key: ALLOWED_ORIGINS
         sync: false
-      - key: GEMINI_API_KEY
+      - key: GROQ_API_KEY
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+      - key: GROQ_MODEL
+        sync: false

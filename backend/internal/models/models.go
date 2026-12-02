@@ -193,15 +193,16 @@ type VendorSubmissionResponse struct {
 
 // VendorListItem is returned in GET /api/v1/vendors.
 type VendorListItem struct {
-	ID                string         `json:"id"`
-	LatestRunID       string         `json:"latest_run_id,omitempty"`
-	CompanyName       string         `json:"company_name"`
-	Email             string         `json:"email"`
-	Country           string         `json:"country"`
-	Status            DecisionStatus `json:"status"`
-	Summary           string         `json:"summary,omitempty"`
-	BankAccountMasked string         `json:"bank_account_masked,omitempty"`
-	CreatedAt         time.Time      `json:"created_at"`
+	ID                string             `json:"id"`
+	LatestRunID       string             `json:"latest_run_id,omitempty"`
+	CompanyName       string             `json:"company_name"`
+	Email             string             `json:"email"`
+	Country           string             `json:"country"`
+	Status            DecisionStatus     `json:"status"`
+	AIStatus          AIExtractionStatus `json:"ai_status,omitempty"`
+	Summary           string             `json:"summary,omitempty"`
+	BankAccountMasked string             `json:"bank_account_masked,omitempty"`
+	CreatedAt         time.Time          `json:"created_at"`
 }
 
 // VendorListResponse is the paginated response for GET /api/v1/vendors.

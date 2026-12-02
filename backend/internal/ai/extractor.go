@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -19,7 +18,7 @@ import (
 	"github.com/vendorflow-ai/backend/internal/models"
 )
 
-// DocumentPayload represents an uploaded PDF ready for AI extraction.
+// DocumentPayload represents an uploaded PDF ready for local text extraction and Groq AI extraction.
 type DocumentPayload struct {
 	DocumentType string
 	FileName     string
@@ -38,20 +37,20 @@ type ExtractionCache interface {
 	SaveDocumentExtraction(ctx context.Context, entry models.DocumentExtractionCache) error
 }
 
-// GeminiSchemaResponse is the compact JSON schema expected from Gemini.
-type GeminiSchemaResponse struct {
-	DocumentType         string           `json:"document_type"`
-	LegalCompanyName     *string          `json:"legal_company_name"`
-	TaxID                *string          `json:"tax_id"`
-	RegistrationNumber   *string          `json:"registration_number"`
-	RegistrationDate     *string          `json:"registration_date"`
-	IssuingAuthority     *string          `json:"issuing_authority"`
-	Evidence             []GeminiEvidence `json:"evidence"`
-	ExtractionConfidence string           `json:"extraction_confidence"`
+// ExtractionSchemaResponse is the compact JSON schema expected from Groq.
+type ExtractionSchemaResponse struct {
+	DocumentType         string               `json:"document_type"`
+	LegalCompanyName     *string              `json:"legal_company_name"`
+	TaxID                *string              `json:"tax_id"`
+	RegistrationNumber   *string              `json:"registration_number"`
+	RegistrationDate     *string              `json:"registration_date"`
+	IssuingAuthority     *string              `json:"issuing_authority"`
+	Evidence             []ExtractionEvidence `json:"evidence"`
+	ExtractionConfidence string               `json:"extraction_confidence"`
 }
 
-// GeminiEvidence holds a brief evidence snippet and page reference.
-type GeminiEvidence struct {
+// ExtractionEvidence holds a brief evidence snippet and page reference.
+type ExtractionEvidence struct {
 	Field string `json:"field"`
 	Text  string `json:"text"`
 	Page  int    `json:"page"`
@@ -63,8 +62,8 @@ type inFlightCall struct {
 	err error
 }
 
-// GeminiExtractor calls the Google Gemini Developer API from the Go backend only.
-type GeminiExtractor struct {
+// GroqExtractor calls Groq's OpenAI-compatible chat completions API from the Go backend only.
+type GroqExtractor struct {
 	apiKey     string
 	model      string
 	baseURL    string
@@ -76,26 +75,26 @@ type GeminiExtractor struct {
 	inFlight map[string]*inFlightCall
 }
 
-// NewGeminiExtractor creates a GeminiExtractor with concurrency limiting and in-flight deduplication.
-func NewGeminiExtractor(apiKey, model string, cache ...ExtractionCache) *GeminiExtractor {
+// NewGroqExtractor creates a GroqExtractor with concurrency limiting and in-flight deduplication.
+func NewGroqExtractor(apiKey, model string, cache ...ExtractionCache) *GroqExtractor {
 	var c ExtractionCache
 	if len(cache) > 0 {
 		c = cache[0]
 	}
-	return &GeminiExtractor{
+	return &GroqExtractor{
 		apiKey:     strings.TrimSpace(apiKey),
 		model:      strings.TrimSpace(model),
-		baseURL:    "https://generativelanguage.googleapis.com/v1beta",
+		baseURL:    "https://api.groq.com/openai/v1",
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 		cache:      c,
-		sem:        make(chan struct{}, 2), // limit to 2 concurrent Gemini requests
+		sem:        make(chan struct{}, 2), // limit to 2 concurrent Groq requests
 		inFlight:   make(map[string]*inFlightCall),
 	}
 }
 
-// NewGeminiExtractorWithEndpoint allows overriding baseURL for unit tests.
-func NewGeminiExtractorWithEndpoint(apiKey, model, baseURL string, cache ...ExtractionCache) *GeminiExtractor {
-	g := NewGeminiExtractor(apiKey, model, cache...)
+// NewGroqExtractorWithEndpoint allows overriding baseURL for unit tests.
+func NewGroqExtractorWithEndpoint(apiKey, model, baseURL string, cache ...ExtractionCache) *GroqExtractor {
+	g := NewGroqExtractor(apiKey, model, cache...)
 	g.baseURL = strings.TrimRight(baseURL, "/")
 	return g
 }
@@ -106,10 +105,10 @@ func ComputeDocumentHash(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (g *GeminiExtractor) Extract(ctx context.Context, docs []DocumentPayload) *models.AIExtractionResult {
+func (g *GroqExtractor) Extract(ctx context.Context, docs []DocumentPayload) *models.AIExtractionResult {
 	start := time.Now()
 	res := &models.AIExtractionResult{
-		Provider:        "google_gemini",
+		Provider:        "groq",
 		Model:           g.model,
 		FieldsExtracted: []models.ExtractedField{},
 		Discrepancies:   []models.Discrepancy{},
@@ -124,13 +123,13 @@ func (g *GeminiExtractor) Extract(ctx context.Context, docs []DocumentPayload) *
 
 	if g.apiKey == "" {
 		res.Status = models.AIStatusUnavailable
-		res.ErrorMessage = "GEMINI_API_KEY is not configured; continuing with deterministic validation."
+		res.ErrorMessage = "GROQ_API_KEY is not configured; continuing with deterministic validation."
 		return res
 	}
 
 	if g.model == "" {
 		res.Status = models.AIStatusUnavailable
-		res.ErrorMessage = "GEMINI_MODEL is not configured; continuing with deterministic validation."
+		res.ErrorMessage = "GROQ_MODEL is not configured; continuing with deterministic validation."
 		return res
 	}
 
@@ -158,8 +157,15 @@ func (g *GeminiExtractor) Extract(ctx context.Context, docs []DocumentPayload) *
 			}
 		}
 
-		// 2. Deduplicate concurrent in-flight requests for the exact same document hash + model
-		entry, err := g.extractDeduplicated(ctx, docHash, doc)
+		// 2. Extract PDF text locally before calling Groq (Groq chat completions does not accept raw PDFs)
+		pdfText, err := ExtractPDFText(doc.Data)
+		if err != nil {
+			lastErr = err.Error()
+			continue
+		}
+
+		// 3. Deduplicate concurrent in-flight requests for the exact same document hash + model
+		entry, err := g.extractDeduplicated(ctx, docHash, doc, pdfText)
 		if entry != nil {
 			res.InputTokens += entry.InputTokens
 			res.OutputTokens += entry.OutputTokens
@@ -204,7 +210,7 @@ func (g *GeminiExtractor) Extract(ctx context.Context, docs []DocumentPayload) *
 	return res
 }
 
-func (g *GeminiExtractor) extractDeduplicated(ctx context.Context, docHash string, doc DocumentPayload) (*models.DocumentExtractionCache, error) {
+func (g *GroqExtractor) extractDeduplicated(ctx context.Context, docHash string, doc DocumentPayload, pdfText string) (*models.DocumentExtractionCache, error) {
 	key := docHash + ":" + g.model
 
 	g.mu.Lock()
@@ -225,7 +231,6 @@ func (g *GeminiExtractor) extractDeduplicated(ctx context.Context, docHash strin
 		call.wg.Done()
 	}()
 
-	// Acquire bounded concurrency semaphore
 	select {
 	case g.sem <- struct{}{}:
 		defer func() { <-g.sem }()
@@ -234,7 +239,7 @@ func (g *GeminiExtractor) extractDeduplicated(ctx context.Context, docHash strin
 		return nil, call.err
 	}
 
-	entry, err := g.extractSingleWithRetry(ctx, docHash, doc)
+	entry, err := g.extractSingleWithRetry(ctx, docHash, doc, pdfText)
 	call.res = entry
 	call.err = err
 
@@ -244,7 +249,7 @@ func (g *GeminiExtractor) extractDeduplicated(ctx context.Context, docHash strin
 	return entry, err
 }
 
-func (g *GeminiExtractor) extractSingleWithRetry(ctx context.Context, docHash string, doc DocumentPayload) (*models.DocumentExtractionCache, error) {
+func (g *GroqExtractor) extractSingleWithRetry(ctx context.Context, docHash string, doc DocumentPayload, pdfText string) (*models.DocumentExtractionCache, error) {
 	const maxAttempts = 2 // 1 initial + at most 1 retry per document
 	start := time.Now()
 	var totalIn, totalOut int
@@ -254,9 +259,9 @@ func (g *GeminiExtractor) extractSingleWithRetry(ctx context.Context, docHash st
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		attempts++
-		parsed, usage, status, retryable, retryAfter, err := g.callGemini(ctx, doc)
+		parsed, usage, status, retryable, retryAfter, err := g.callGroq(ctx, pdfText)
 		totalIn += usage.PromptTokens
-		totalOut += usage.CandidatesTokens
+		totalOut += usage.CompletionTokens
 
 		if err == nil {
 			fields := schemaToFields(parsed, doc.DocumentType)
@@ -277,7 +282,6 @@ func (g *GeminiExtractor) extractSingleWithRetry(ctx context.Context, docHash st
 		lastStatus = status
 		lastErr = err
 
-		// Do not retry non-retryable errors (400, 401/403, 404, INVALID_RESPONSE)
 		if !retryable || attempt == maxAttempts-1 {
 			break
 		}
@@ -319,34 +323,23 @@ func (g *GeminiExtractor) extractSingleWithRetry(ctx context.Context, docHash st
 
 type tokenUsage struct {
 	PromptTokens     int
-	CandidatesTokens int
+	CompletionTokens int
 }
 
-func (g *GeminiExtractor) callGemini(ctx context.Context, doc DocumentPayload) (*GeminiSchemaResponse, tokenUsage, models.AIExtractionStatus, bool, time.Duration, error) {
-	// Concise prompt to minimize input tokens; strict compact JSON output.
-	prompt := `Extract vendor fields from the PDF as compact JSON:
+func (g *GroqExtractor) callGroq(ctx context.Context, pdfText string) (*ExtractionSchemaResponse, tokenUsage, models.AIExtractionStatus, bool, time.Duration, error) {
+	systemPrompt := `Extract vendor fields as compact JSON:
 {"document_type":"company_registration|tax_certificate|unknown","legal_company_name":string|null,"tax_id":string|null,"registration_number":string|null,"registration_date":string|null,"issuing_authority":string|null,"evidence":[{"field":string,"text":string,"page":number}],"extraction_confidence":"HIGH|MEDIUM|LOW"}
 Use null if absent. Do not guess.`
 
 	payload := map[string]any{
-		"contents": []map[string]any{
-			{
-				"parts": []map[string]any{
-					{"text": prompt},
-					{
-						"inline_data": map[string]any{
-							"mime_type": "application/pdf",
-							"data":      base64.StdEncoding.EncodeToString(doc.Data),
-						},
-					},
-				},
-			},
+		"model": g.model,
+		"messages": []map[string]string{
+			{"role": "system", "content": systemPrompt},
+			{"role": "user", "content": pdfText},
 		},
-		"generationConfig": map[string]any{
-			"responseMimeType": "application/json",
-			"temperature":      0.0,
-			"maxOutputTokens":  320,
-		},
+		"response_format": map[string]string{"type": "json_object"},
+		"temperature":     0.0,
+		"max_tokens":      600,
 	}
 
 	bodyBytes, err := json.Marshal(payload)
@@ -354,99 +347,97 @@ Use null if absent. Do not guess.`
 		return nil, tokenUsage{}, models.AIStatusUnavailable, false, 0, err
 	}
 
-	url := fmt.Sprintf("%s/models/%s:generateContent?key=%s", g.baseURL, g.model, g.apiKey)
+	url := fmt.Sprintf("%s/chat/completions", g.baseURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, tokenUsage{}, models.AIStatusUnavailable, false, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+g.apiKey)
 
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
-		return nil, tokenUsage{}, models.AIStatusUnavailable, true, 0, fmt.Errorf("gemini request failed: %w", err)
+		return nil, tokenUsage{}, models.AIStatusUnavailable, true, 0, fmt.Errorf("groq request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
 	if err != nil {
-		return nil, tokenUsage{}, models.AIStatusUnavailable, true, 0, fmt.Errorf("failed reading gemini response: %w", err)
+		return nil, tokenUsage{}, models.AIStatusUnavailable, true, 0, fmt.Errorf("failed reading groq response: %w", err)
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		retryAfter := parseRetryDelay(resp.Header.Get("Retry-After"), respBody)
-		return nil, tokenUsage{}, models.AIStatusUnavailable, true, retryAfter, fmt.Errorf("gemini rate limit or quota exceeded (429)")
+		return nil, tokenUsage{}, models.AIStatusUnavailable, true, retryAfter, fmt.Errorf("groq rate limit or quota exceeded (429)")
 	}
-	if resp.StatusCode == http.StatusServiceUnavailable {
+	if resp.StatusCode >= 500 && resp.StatusCode <= 599 {
 		retryAfter := parseRetryDelay(resp.Header.Get("Retry-After"), respBody)
-		return nil, tokenUsage{}, models.AIStatusUnavailable, true, retryAfter, fmt.Errorf("gemini service unavailable (503)")
+		return nil, tokenUsage{}, models.AIStatusUnavailable, true, retryAfter, fmt.Errorf("groq service error (%d)", resp.StatusCode)
 	}
 	if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound {
-		// Never retry invalid request or auth/model errors
-		return nil, tokenUsage{}, models.AIStatusUnavailable, false, 0, fmt.Errorf("gemini non-retryable API error (%d)", resp.StatusCode)
+		return nil, tokenUsage{}, models.AIStatusUnavailable, false, 0, fmt.Errorf("groq non-retryable API error (%d)", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, tokenUsage{}, models.AIStatusUnavailable, false, 0, fmt.Errorf("gemini API error (%d)", resp.StatusCode)
+		return nil, tokenUsage{}, models.AIStatusUnavailable, false, 0, fmt.Errorf("groq API error (%d)", resp.StatusCode)
 	}
 
 	var apiResp struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-		UsageMetadata struct {
-			PromptTokenCount     int `json:"promptTokenCount"`
-			CandidatesTokenCount int `json:"candidatesTokenCount"`
-		} `json:"usageMetadata"`
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
 	}
 
 	if err := json.Unmarshal(respBody, &apiResp); err != nil {
-		return nil, tokenUsage{}, models.AIStatusInvalidResponse, false, 0, fmt.Errorf("invalid gemini envelope JSON: %w", err)
+		return nil, tokenUsage{}, models.AIStatusInvalidResponse, false, 0, fmt.Errorf("invalid groq envelope JSON: %w", err)
 	}
 
 	usage := tokenUsage{
-		PromptTokens:     apiResp.UsageMetadata.PromptTokenCount,
-		CandidatesTokens: apiResp.UsageMetadata.CandidatesTokenCount,
+		PromptTokens:     apiResp.Usage.PromptTokens,
+		CompletionTokens: apiResp.Usage.CompletionTokens,
 	}
 
-	if len(apiResp.Candidates) == 0 || len(apiResp.Candidates[0].Content.Parts) == 0 {
-		return nil, usage, models.AIStatusInvalidResponse, false, 0, fmt.Errorf("gemini returned no candidate content")
+	if len(apiResp.Choices) == 0 || strings.TrimSpace(apiResp.Choices[0].Message.Content) == "" {
+		return nil, usage, models.AIStatusInvalidResponse, false, 0, fmt.Errorf("groq returned no choice content")
 	}
 
-	rawJSON := strings.TrimSpace(apiResp.Candidates[0].Content.Parts[0].Text)
-	parsed, status, err := ParseAndValidateGeminiJSON(rawJSON)
+	rawJSON := strings.TrimSpace(apiResp.Choices[0].Message.Content)
+	parsed, status, err := ParseAndValidateExtractionJSON(rawJSON)
 	return parsed, usage, status, false, 0, err
 }
 
-// ParseAndValidateGeminiJSON strictly validates Gemini's compact structured JSON output.
-func ParseAndValidateGeminiJSON(raw string) (*GeminiSchemaResponse, models.AIExtractionStatus, error) {
+// ParseAndValidateExtractionJSON strictly validates the compact structured JSON output.
+func ParseAndValidateExtractionJSON(raw string) (*ExtractionSchemaResponse, models.AIExtractionStatus, error) {
 	cleaned := strings.TrimSpace(raw)
 	cleaned = strings.TrimPrefix(cleaned, "```json")
 	cleaned = strings.TrimPrefix(cleaned, "```")
 	cleaned = strings.TrimSuffix(cleaned, "```")
 	cleaned = strings.TrimSpace(cleaned)
 
-	var parsed GeminiSchemaResponse
+	var parsed ExtractionSchemaResponse
 	dec := json.NewDecoder(strings.NewReader(cleaned))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&parsed); err != nil {
-		return nil, models.AIStatusInvalidResponse, fmt.Errorf("gemini output failed schema validation: %w", err)
+		return nil, models.AIStatusInvalidResponse, fmt.Errorf("AI output failed schema validation: %w", err)
 	}
 
 	switch parsed.DocumentType {
 	case "company_registration", "tax_certificate", "unknown":
 	default:
-		return nil, models.AIStatusInvalidResponse, fmt.Errorf("gemini output returned invalid document_type %q", parsed.DocumentType)
+		return nil, models.AIStatusInvalidResponse, fmt.Errorf("AI output returned invalid document_type %q", parsed.DocumentType)
 	}
 
 	return &parsed, models.AIStatusCompleted, nil
 }
 
-func schemaToFields(parsed *GeminiSchemaResponse, sourceDoc string) []models.ExtractedField {
+func schemaToFields(parsed *ExtractionSchemaResponse, sourceDoc string) []models.ExtractedField {
 	conf := normalizeConfidence(parsed.ExtractionConfidence)
-	evidenceMap := make(map[string]GeminiEvidence)
+	evidenceMap := make(map[string]ExtractionEvidence)
 	for _, ev := range parsed.Evidence {
 		evidenceMap[ev.Field] = ev
 	}
